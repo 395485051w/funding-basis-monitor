@@ -170,9 +170,85 @@ function render(){
 document.querySelectorAll(".sort").forEach(b=>b.onclick=()=>{
   sortMode=b.dataset.sort;
   document.querySelectorAll(".sort").forEach(x=>x.classList.toggle("active",x===b));render();});
+// ---- Static-hosting fallback (e.g. GitHub Pages, no server.py) ----
+// Mirrors server.py build_payload(): fetch CoinGecko's keyless public API
+// directly from the browser and transform into the same shape /api/data
+// returns (contracts, alerts, summary, solana_spot, fetched_at, assumptions).
+const CG_BASE="https://api.coingecko.com/api/v3";
+const SOLANA_SPOT_IDS=["solana","jupiter-exchange-solana","bonk","dogwifcoin",
+  "pyth-network","jito-governance-token","raydium","orca"];
+const SOLANA_TICKERS=new Set(["SOL","JUP","BONK","WIF","PYTH","JTO","RAY","ORCA"]);
+const num=v=>{const n=Number(v);return v==null||v===""||Number.isNaN(n)?null:n;};
+async function cgGet(path){
+  const r=await fetch(CG_BASE+path,{headers:{accept:"application/json"}});
+  if(!r.ok) throw new Error("CoinGecko HTTP "+r.status+(r.status===429?" (rate limited)":""));
+  return r.json();
+}
+async function loadFallback(){
+  const derivs=await cgGet("/derivatives");
+  let spot={};
+  try{spot=await cgGet("/simple/price?ids="+SOLANA_SPOT_IDS.join(",")
+    +"&vs_currencies=usd&include_24hr_change=true");}catch(e){spot={};}
+  const contracts=[];
+  for(const d of derivs){
+    if(d.contract_type!=="perpetual") continue;
+    const funding=num(d.funding_rate), basis=num(d.basis);
+    const coin=(d.index_id||"").toUpperCase();
+    contracts.push({
+      market:d.market, symbol:d.symbol, coin, coin_id:d.coin_id,
+      price:num(d.price), index:num(d.index),
+      basis_pct:basis, funding_pct:funding,
+      funding_annualized_pct:funding==null?null:funding*3*365,
+      open_interest_usd:num(d.open_interest),
+      volume_24h_usd:num(d.volume_24h),
+      change_24h_pct:num(d.price_percentage_change_24h),
+      solana_ecosystem:SOLANA_TICKERS.has(coin)});
+  }
+  contracts.sort((a,b)=>(b.open_interest_usd||0)-(a.open_interest_usd||0));
+  const alerts=[];
+  for(const c of contracts){
+    const f=c.funding_pct,b=c.basis_pct;
+    if(f==null||b==null) continue;
+    if(f>0.05) alerts.push({...c,kind:"extreme_long_funding",
+      note:"Longs pay shorts heavily — crowded long positioning."});
+    else if(f<-0.05) alerts.push({...c,kind:"extreme_short_funding",
+      note:"Shorts pay longs heavily — crowded short positioning / squeeze risk."});
+    if((f>0)!==(b>0)&&Math.abs(f)>0.005&&Math.abs(b)>0.02)
+      alerts.push({...c,kind:"funding_basis_divergence",
+        note:"Funding and basis disagree in sign — positioning and spot premium tell different stories."});
+    if(Math.abs(b)>0.15) alerts.push({...c,kind:"basis_extreme",
+      note:"Perp trades far from index — dislocation or stale index; check before arbitraging."});
+  }
+  alerts.sort((a,b)=>Math.abs(b.funding_pct||0)-Math.abs(a.funding_pct||0));
+  const pick=(key,reverse=true)=>{
+    const rows=contracts.filter(c=>c[key]!=null);
+    return rows.reduce((best,c)=>best==null||(reverse?c[key]>best[key]:c[key]<best[key])?c:best,null);};
+  return {
+    contracts, alerts:alerts.slice(0,30),
+    summary:{
+      most_crowded_long:pick("funding_pct"),
+      most_crowded_short:pick("funding_pct",false),
+      widest_basis:pick("basis_pct"),
+      narrowest_basis:pick("basis_pct",false),
+      contract_count:contracts.length,
+      coins:[...new Set(contracts.map(c=>c.coin).filter(Boolean))].sort()},
+    solana_spot:spot,
+    fetched_at:Math.floor(Date.now()/1000),
+    stale:false, error:null, source:"coingecko-direct",
+    assumptions:"Funding is percent per period; annualized = rate x 3 x 365 (8h periods). Basis is CoinGecko's reported percent."};
+}
 async function load(){
-  try{const r=await fetch("/api/data");DATA=await r.json();render();}
-  catch(e){$("banner").style.display="block";$("banner").textContent="⚠ Could not reach /api/data: "+e;}
+  try{
+    const r=await fetch("/api/data");
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const data=await r.json();
+    if(!data||!Array.isArray(data.contracts)) throw new Error("bad /api/data payload");
+    DATA=data;render();
+  }catch(serverErr){
+    try{DATA=await loadFallback();render();}
+    catch(e){$("banner").style.display="block";
+      $("banner").textContent="⚠ Could not load data (server: "+serverErr+"; CoinGecko direct: "+e+")";}
+  }
 }
 load(); setInterval(load,60000);
 </script>
