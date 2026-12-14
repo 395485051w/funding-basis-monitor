@@ -4,7 +4,9 @@ A live dashboard for perpetual-futures **funding rates, basis, open interest and
 crowding** across venues, with a Solana-ecosystem lens. Built for the Superteam
 **“Long Tail: Trading & Financial Markets”** hackathon (CoinGecko data track).
 
-> Screenshot: _placeholder — add `docs/screenshot.png` of the running dashboard
+![Dashboard](docs/screenshot-1.png)
+
+![Alerts](docs/screenshot-2.png)
 > before submitting (dark UI: summary cards, alerts panel, Solana section, table)._
 
 ## What it does
