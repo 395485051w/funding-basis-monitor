@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funding &amp; Basis Monitor — Solana Trader Edition</title>
+<style>
+  :root{--bg:#0b0e14;--panel:#121826;--panel2:#171f31;--line:#232d45;--text:#e6ebf5;--muted:#8b96b0;
+        --green:#2ebd85;--red:#f6465d;--amber:#f0b90b;--sol:#9945ff;--sol2:#14f195;--accent:#4c8dff}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{padding:22px 28px 8px;display:flex;flex-wrap:wrap;gap:14px;align-items:baseline;justify-content:space-between}
+  h1{font-size:24px;margin:0} h1 .grad{background:linear-gradient(90deg,var(--sol),var(--sol2));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:var(--muted);max-width:760px}
+  main{padding:14px 28px 30px;display:grid;gap:18px}
+  .banner{display:none;background:#3a2b07;border:1px solid var(--amber);color:#ffd970;
+    padding:10px 14px;border-radius:10px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h3{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .card .big{font-size:22px;font-weight:700} .card .who{color:var(--muted);font-size:13px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  section h2{margin:0 0 4px;font-size:17px} .hint{color:var(--muted);font-size:13px;margin:0 0 12px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;cursor:pointer;font-size:13px}
+  button.active{background:var(--sol);border-color:var(--sol);color:#fff}
+  button:hover{border-color:var(--accent)}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+  th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  tr:hover td{background:var(--panel2)}
+  .pos{color:var(--green)} .neg{color:var(--red)} .muted{color:var(--muted)}
+  .tag{display:inline-block;background:rgba(153,69,255,.18);color:#c79bff;border:1px solid var(--sol);
+    border-radius:6px;padding:0 6px;font-size:11px;margin-left:6px}
+  .alerts{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+  .alert{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--amber);
+    border-radius:10px;padding:12px 14px}
+  .alert.extreme_long_funding,.alert.extreme_short_funding{border-left-color:var(--red)}
+  .alert .kind{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--amber)}
+  .alert p{margin:6px 0 0;color:var(--muted);font-size:13px}
+  .spot{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+  .spot .card .big{font-size:18px}
+  footer{padding:0 28px 26px;color:var(--muted);font-size:13px}
+  a{color:var(--accent)} .risk li{margin:6px 0;color:var(--muted)} .risk b{color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Funding &amp; Basis Monitor <span class="grad">· Solana Trader Edition</span></h1>
+    <p class="sub">Perpetual funding, basis and crowding across venues, with a Solana-ecosystem lens.
+    Spot the crowded side before the liquidation cascade does.</p>
+  </div>
+  <div class="muted" id="updated">loading…</div>
+</header>
+<main>
+  <div class="banner" id="banner"></div>
+  <div class="cards" id="cards"></div>
+
+  <section>
+    <h2>⚠ Divergence &amp; crowding alerts</h2>
+    <p class="hint">Extreme funding (|rate| &gt; 0.05% per period), funding/basis sign mismatches, and basis extremes (|basis| &gt; 0.15%).</p>
+    <div class="alerts" id="alerts"><p class="muted">Loading…</p></div>
+  </section>
+
+  <section>
+    <h2>🟣 Solana ecosystem</h2>
+    <p class="hint">SOL perpetuals in the derivatives feed, plus spot prices for Solana-ecosystem tokens (JUP, BONK, WIF, PYTH, JTO, RAY, ORCA) — the names Solana traders actually rotate into.</p>
+    <div class="spot" id="spot"></div>
+    <div class="tablewrap" style="margin-top:14px"><table id="solTable"></table></div>
+  </section>
+
+  <section>
+    <h2>All perpetual contracts</h2>
+    <p class="hint" id="assumptions"></p>
+    <div class="controls" id="filters"></div>
+    <div class="controls">
+      <button data-sort="oi" class="sort active">Sort: open interest</button>
+      <button data-sort="funding" class="sort">Sort: |funding|</button>
+      <button data-sort="basis" class="sort">Sort: |basis|</button>
+      <button data-sort="volume" class="sort">Sort: 24h volume</button>
+    </div>
+    <div class="tablewrap"><table id="table"></table></div>
+  </section>
+
+  <section class="risk">
+    <h2>How to read this (risk notes)</h2>
+    <ul>
+      <li><b>Funding &gt; 0:</b> longs pay shorts. Persistently high funding = crowded longs; a sharp dip can trigger long liquidations that feed on themselves.</li>
+      <li><b>Funding &lt; 0:</b> shorts pay longs. Deeply negative funding = crowded shorts; rallies can squeeze violently, especially in thin Solana-ecosystem books.</li>
+      <li><b>Basis</b> is CoinGecko's reported perp-vs-index percent. A widening basis with flat funding often means spot is moving first — or the index is stale. Verify before treating it as arbitrage.</li>
+      <li><b>Annualized funding</b> assumes 8h periods (rate × 3 × 365). Some venues fund hourly or every 4h, so compare venues with care.</li>
+      <li><b>Divergence</b> (funding and basis opposite signs) is where positioning and price disagree — historically the most interesting, and most dangerous, rows on this page.</li>
+      <li>This is market-structure information, not financial advice. Funding flips fast around liquidations and listings.</li>
+    </ul>
+  </section>
+</main>
+<footer>
+  Data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a>
+  (<code>/derivatives</code>, <code>/simple/price</code>), cached 60s server-side.
+  Built for the Superteam “Long Tail: Trading &amp; Financial Markets” hackathon.
+</footer>
+<script>
+let DATA=null, coinFilter="ALL", sortMode="oi";
+const $=id=>document.getElementById(id);
+const fmt$=v=>v==null?"—":"$"+Number(v).toLocaleString(undefined,{maximumFractionDigits:v<1?6:2});
+const fmtBig=v=>v==null?"—":"$"+(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+"B":Math.abs(v)>=1e6?(v/1e6).toFixed(1)+"M":Math.abs(v)>=1e3?(v/1e3).toFixed(1)+"K":v.toFixed(0));
+const pct=(v,d=4)=>v==null?"—":(v>0?"+":"")+v.toFixed(d)+"%";
+const cls=v=>v==null?"muted":v>0?"pos":v<0?"neg":"muted";
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function tableHTML(rows){
+  const head=`<tr><th>Market</th><th>Symbol</th><th>Price</th><th>Index</th><th>Basis</th>
+    <th>Funding / period</th><th>Funding ann.</th><th>Open interest</th><th>24h volume</th><th>24h Δ</th></tr>`;
+  const body=rows.map(c=>`<tr>
+    <td>${esc(c.market)}</td>
+    <td>${esc(c.symbol)}${c.solana_ecosystem?'<span class="tag">SOL eco</span>':""}</td>
+    <td>${fmt$(c.price)}</td><td>${fmt$(c.index)}</td>
+    <td class="${cls(c.basis_pct)}">${pct(c.basis_pct)}</td>
+    <td class="${cls(c.funding_pct)}">${pct(c.funding_pct)}</td>
+    <td class="${cls(c.funding_annualized_pct)}">${pct(c.funding_annualized_pct,1)}</td>
+    <td>${fmtBig(c.open_interest_usd)}</td><td>${fmtBig(c.volume_24h_usd)}</td>
+    <td class="${cls(c.change_24h_pct)}">${pct(c.change_24h_pct,2)}</td></tr>`).join("");
+  return head+(body||'<tr><td colspan="10" class="muted">No contracts match.</td></tr>');
+}
+function render(){
+  if(!DATA) return;
+  const s=DATA.summary;
+  const card=(t,c,v)=>`<div class="card"><h3>${t}</h3><div class="big ${cls(v)}">${pct(v)}</div>
+    <div class="who">${esc(c.market)} · ${esc(c.symbol)}</div></div>`;
+  $("cards").innerHTML=
+    card("Most crowded long (funding)",s.most_crowded_long,s.most_crowded_long.funding_pct)+
+    card("Most crowded short (funding)",s.most_crowded_short,s.most_crowded_short.funding_pct)+
+    card("Widest basis",s.widest_basis,s.widest_basis.basis_pct)+
+    `<div class="card"><h3>Contracts tracked</h3><div class="big">${s.contract_count}</div>
+     <div class="who">across ${s.coins.length} coins · ${DATA.alerts.length} active alerts</div></div>`;
+  $("alerts").innerHTML=DATA.alerts.length?DATA.alerts.map(a=>`
+    <div class="alert ${esc(a.kind)}"><div class="kind">${esc(a.kind.replaceAll("_"," "))}</div>
+    <b>${esc(a.symbol)}</b> <span class="muted">${esc(a.market)}</span><br>
+    funding <span class="${cls(a.funding_pct)}">${pct(a.funding_pct)}</span> ·
+    basis <span class="${cls(a.basis_pct)}">${pct(a.basis_pct)}</span> · OI ${fmtBig(a.open_interest_usd)}
+    <p>${esc(a.note)}</p></div>`).join("")
+    :'<p class="muted">No alerts right now — funding and basis look orderly.</p>';
+  const names={solana:"SOL", "jupiter-exchange-solana":"JUP", bonk:"BONK", dogwifcoin:"WIF",
+    "pyth-network":"PYTH","jito-governance-token":"JTO",raydium:"RAY",orca:"ORCA"};
+  $("spot").innerHTML=Object.entries(DATA.solana_spot||{}).map(([id,v])=>`
+    <div class="card"><h3>${names[id]||id}</h3><div class="big">${fmt$(v.usd)}</div>
+    <div class="who ${cls(v.usd_24h_change)}">${pct(v.usd_24h_change,2)} 24h</div></div>`).join("")
+    ||'<p class="muted">Spot prices unavailable.</p>';
+  $("solTable").innerHTML=tableHTML(DATA.contracts.filter(c=>c.solana_ecosystem));
+  $("filters").innerHTML=["ALL",...s.coins].map(c=>
+    `<button data-coin="${c}" class="${c===coinFilter?"active":""}">${c}</button>`).join("");
+  document.querySelectorAll("#filters button").forEach(b=>b.onclick=()=>{coinFilter=b.dataset.coin;render();});
+  let rows=DATA.contracts.filter(c=>coinFilter==="ALL"||c.coin===coinFilter);
+  const key={oi:c=>-(c.open_interest_usd||0),funding:c=>-Math.abs(c.funding_pct||0),
+             basis:c=>-Math.abs(c.basis_pct||0),volume:c=>-(c.volume_24h_usd||0)}[sortMode];
+  rows=[...rows].sort((a,b)=>key(a)-key(b));
+  $("table").innerHTML=tableHTML(rows);
+  $("assumptions").textContent=DATA.assumptions;
+  $("updated").textContent="Updated "+new Date(DATA.fetched_at*1000).toLocaleTimeString()+(DATA.stale?" (stale cache)":"");
+  const banner=$("banner");
+  if(DATA.stale){banner.style.display="block";
+    banner.textContent="⚠ Live fetch issue"+(DATA.error?": "+DATA.error:"")+" — showing last good data.";}
+  else banner.style.display="none";
+}
+document.querySelectorAll(".sort").forEach(b=>b.onclick=()=>{
+  sortMode=b.dataset.sort;
+  document.querySelectorAll(".sort").forEach(x=>x.classList.toggle("active",x===b));render();});
+async function load(){
+  try{const r=await fetch("/api/data");DATA=await r.json();render();}
+  catch(e){$("banner").style.display="block";$("banner").textContent="⚠ Could not reach /api/data: "+e;}
+}
+load(); setInterval(load,60000);
+</script>
+</body>
+</html>
